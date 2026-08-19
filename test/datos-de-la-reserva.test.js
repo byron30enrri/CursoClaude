@@ -51,12 +51,12 @@ test('no guarda la reserva en un bloque posterior a las 21:00', async () => {
 
 // Falla si: el teléfono deja de ser obligatorio. Sin teléfono no hay forma de
 // ubicar al cliente ni de reconocerlo como frecuente.
-test('no guarda la reserva si el teléfono viene vacío', { todo: 'Hallazgo H2' }, async () => {
+test('no guarda la reserva si el teléfono viene vacío', async () => {
   assert.deepEqual(await intentarReserva({ telefono: '' }), []);
 });
 
 // Falla si: se deja de exigir que el teléfono sean 8 dígitos.
-test('no guarda la reserva si el teléfono no son 8 dígitos', { todo: 'Hallazgo H3' }, async () => {
+test('no guarda la reserva si el teléfono no son 8 dígitos', async () => {
   assert.deepEqual(await intentarReserva({ telefono: '8811223' }), [], 'siete dígitos');
   assert.deepEqual(await intentarReserva({ telefono: '881122334' }), [], 'nueve dígitos');
   assert.deepEqual(await intentarReserva({ telefono: 'no-es-un-teléfono' }), [], 'texto');
