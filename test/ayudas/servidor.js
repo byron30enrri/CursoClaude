@@ -59,7 +59,14 @@ function esperarListo(proceso) {
  */
 async function arrancar({ ahora }) {
   const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'cancha-total-prueba-'));
-  fs.copyFileSync(path.join(RAIZ, 'server.js'), path.join(carpeta, 'server.js'));
+
+  // Se copian todos los módulos del proyecto, no solo server.js: el servidor
+  // carga los suyos por ruta relativa y tienen que estar al lado de la copia.
+  for (const archivo of fs.readdirSync(RAIZ)) {
+    if (archivo.endsWith('.js')) {
+      fs.copyFileSync(path.join(RAIZ, archivo), path.join(carpeta, archivo));
+    }
+  }
 
   const puerto = await puertoLibre();
   const base = `http://127.0.0.1:${puerto}`;

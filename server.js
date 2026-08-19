@@ -4,6 +4,7 @@
 const express = require('express');
 const Database = require('better-sqlite3');
 const path = require('path');
+const { calcularTarifa } = require('./precios');
 
 const app = express();
 app.use(express.urlencoded({ extended: true }));
@@ -123,12 +124,7 @@ app.get('/', (req, res) => {
   let filasCancha2 = '';
   for (let hora = 8; hora <= 21; hora++) {
     // Tarifa del bloque para pintar la disponibilidad.
-    let precio;
-    if (hora >= 18) {
-      precio = 20000;
-    } else {
-      precio = 15000;
-    }
+    const precio = calcularTarifa(hora);
 
     const libre1 = checkDisponible(1, fecha, hora);
     filasCancha1 += `<tr><td>${hora}:00</td><td class="${libre1 ? 'libre' : 'ocupado'}">${libre1 ? 'Libre' : 'Ocupado'}</td><td>${formatColones(precio)}</td></tr>`;
@@ -276,12 +272,7 @@ app.post('/reservas', (req, res) => {
   }
 
   // Paso 4: calcular el precio según el horario.
-  let precio;
-  if (hora >= 18) {
-    precio = 20000;
-  } else {
-    precio = 15000;
-  }
+  let precio = calcularTarifa(hora);
 
   // Paso 5: contar cuántas reservas lleva este teléfono en el mes para
   // saber si aplica el descuento de cliente frecuente.
@@ -365,12 +356,7 @@ app.get('/api/cotizar', (req, res) => {
   const hora = Number(req.query.hora);
 
   // Cotización rápida para el formulario.
-  let precio;
-  if (hora >= 18) {
-    precio = 20000;
-  } else {
-    precio = 15000;
-  }
+  const precio = calcularTarifa(hora);
 
   res.json({ precio, precioFormateado: formatColones(precio) });
 });
