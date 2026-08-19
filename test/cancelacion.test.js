@@ -42,7 +42,7 @@ test('cancela un partido que falta exactamente 24 horas', async () => {
 
 // Falla si: el plazo se mide contra el día del partido en vez de contra su hora.
 // Son las 11 de la noche y el partido es mañana a las 8: faltan 9 horas.
-test('no cancela un partido de mañana temprano si ya es de noche', { todo: 'Hallazgo H5' }, async () => {
+test('no cancela un partido de mañana temprano si ya es de noche', async () => {
   await conServidor('2026-03-10T23:00:00', async (app) => {
     const id = partido(app, { fecha: '2026-03-11', hora: 8 });
 

@@ -1,24 +1,30 @@
 # Hallazgos
 
 Lo que la suite descubrió al contrastar el sistema entregado contra `ESPECIFICACION.md`.
-Cada hallazgo tiene su prueba escrita y marcada como fallo esperado (`todo` del runner de Node),
-para que `verificar.sh` sirva de puerta desde el primer día: un hallazgo conocido no la pone en
-rojo, una regresión nueva sí.
 
-El avance se mide contando marcas quitadas.
+Cuando se levantó la red, cada hallazgo quedó con su prueba escrita y marcada como fallo esperado
+(`todo` del runner de Node), para que `verificar.sh` sirviera de puerta desde el primer día: un
+hallazgo conocido no la ponía en rojo, una regresión nueva sí. El avance se midió contando marcas
+quitadas: **5 → 4 → 2 → 1 → 0**.
+
+> **Estado: los 9 hallazgos están cerrados.** La suite corre con 44 pruebas, 44 en verde y ninguna
+> marca de fallo esperado. Desde ahora, cualquier rojo de `verificar.sh` es una regresión.
+
+Se dejan anotados con su historia completa: son lo que el sistema entregado hacía mal y la
+evidencia de cómo se cerró cada uno.
 
 - **Comportamiento** — el código hace algo que contradice la especificación.
 - **Estructura** — la condición no se puede probar sin cambiar el código.
 
 ## Comportamiento
 
-| # | Condición (de la especificación) | Qué hace hoy | Clase | Prueba | Cierre |
+| # | Condición (de la especificación) | Qué hacía el sistema entregado | Clase | Prueba | Cierre |
 |---|---|---|---|---|---|
 | H1 | E13 · La tarifa con luz (₡20.000) rige desde las **17:00**: la luz se enciende a las 5 de la tarde y ese partido ya va con luz | Cobraba ₡15.000 a las 17:00; la tarifa alta arrancaba a las 18:00. Estaba escrito tres veces (`server.js:127`, `server.js:279`, `server.js:369`), así que el mismo error aparecía en la tabla de disponibilidad, en el cobro y en el precio estimado | comportamiento | `test/tarifas.test.js::el bloque de las 17:00, el primero con luz, se cobra a ₡20.000` | **cerrado** · ver abajo |
 | H2 | E6 · El teléfono es obligatorio | Aceptaba la reserva con el teléfono vacío y la guardaba. El cliente quedaba sin forma de ser ubicado, y todas las reservas sin teléfono compartían el mismo contador de frecuente | comportamiento | `test/datos-de-la-reserva.test.js::no guarda la reserva si el teléfono viene vacío` | **cerrado** · ver abajo |
 | H3 | E6 · El teléfono son exactamente 8 dígitos | No validaba el formato: aceptaba 7 dígitos, 9 dígitos y texto libre | comportamiento | `test/datos-de-la-reserva.test.js::no guarda la reserva si el teléfono no son 8 dígitos` | **cerrado** · ver abajo |
 | H4 | E18 · Las reservas canceladas no cuentan para el descuento de frecuente | Las contaba: el `COUNT(*)` del conteo mensual no filtraba por estado. Con dos reservas activas y una cancelada, la siguiente ya salía con 10% de descuento | comportamiento | `test/cliente-frecuente.test.js::las reservas canceladas no cuentan para el descuento` | **cerrado** · ver abajo |
-| H5 | E21, E22 · El plazo de cancelación se mide contra la **hora** de inicio del partido | Compara solo la fecha (`reserva.fecha > hoy`). Un partido de mañana a las 8:00 se cancela sin cargo a las 11 de la noche de hoy, con 9 horas de margen. El mismo defecto endurece el otro lado: un partido de hoy a las 21:00 no se puede cancelar ni a las 8 de la mañana | comportamiento | `test/cancelacion.test.js::no cancela un partido de mañana temprano si ya es de noche` | abierto |
+| H5 | E21, E22 · El plazo de cancelación se mide contra la **hora** de inicio del partido | Comparaba solo la fecha (`reserva.fecha > hoy`). Un partido de mañana a las 8:00 se cancelaba sin cargo a las 11 de la noche de hoy, con 9 horas de margen. El mismo defecto endurecía el otro lado: un partido de hoy a las 21:00 no se podía cancelar ni a las 8 de la mañana | comportamiento | `test/cancelacion.test.js::no cancela un partido de mañana temprano si ya es de noche` | **cerrado** · ver abajo |
 
 ## Estructura
 
@@ -28,10 +34,10 @@ durante— cada arreglo de comportamiento.
 
 | # | Qué no se pudo hacer | Por qué | Clase | Rodeo mientras tanto | Cierre |
 |---|---|---|---|---|---|
-| S1 | Arrancar el sistema contra una base de datos de prueba | `server.js` abre la base en una ruta fija (`__dirname/reservas.db`), no exporta la app y llama a `listen()` al cargarse. No hay configuración por entorno | estructura | `test/ayudas/servidor.js` copia `server.js` a un directorio temporal y lo arranca ahí, para no tocar la base de la administradora | abierto |
-| S2 | Comprobar la regla de las 24 horas de forma determinista | La hora del sistema se lee con `new Date()` dentro de `hoyISO()`; no hay forma de inyectarle un reloj. Sin eso, el resultado de la prueba dependería de a qué hora se corra la suite | estructura | `test/ayudas/reloj-fijo.js` congela `Date` con `node --require` antes de cargar el servidor | abierto |
+| S1 | Arrancar el sistema contra una base de datos de prueba | `server.js` abría la base en una ruta fija (`__dirname/reservas.db`), no exportaba la app y llamaba a `listen()` al cargarse. No había configuración por entorno | estructura | `test/ayudas/servidor.js` copiaba `server.js` a un directorio temporal y lo arrancaba ahí, para no tocar la base de la administradora | **cerrado** · ver abajo |
+| S2 | Comprobar la regla de las 24 horas de forma determinista | La hora del sistema se leía con `new Date()` dentro del manejador de la ruta; no había forma de inyectarle un reloj. Sin eso, el resultado de la prueba dependería de a qué hora se corra la suite | estructura | `test/ayudas/reloj-fijo.js` congela `Date` con `node --require` antes de cargar el servidor | **cerrado** · ver abajo |
 | S3 | Probar la tarifa como unidad | El cálculo de la tarifa no existía como función: estaba escrito dentro del manejador de `POST /reservas` y repetido literal en la tabla de disponibilidad y en `/api/cotizar`. Un cambio de tarifa exigía tres ediciones y cualquiera de las tres se podía olvidar — era exactamente lo que sostenía a H1 | estructura | — | **cerrado** · ver abajo |
-| S4 | Correr la suite en una máquina con el sistema levantado | El puerto 3000 está escrito en el código y no se puede configurar | estructura | `test/ayudas/puerto-de-prueba.js` redirige el `listen` a un puerto libre | abierto |
+| S4 | Correr la suite en una máquina con el sistema levantado | El puerto 3000 estaba escrito en el código y no se podía configurar | estructura | `test/ayudas/puerto-de-prueba.js` redirigía el `listen` a un puerto libre | **cerrado** · ver abajo |
 
 ## Cierres
 
@@ -81,10 +87,53 @@ Evidencia: la prueba pasa sin que se le tocara la aserción, y las otras cuatro 
 —umbral en la cuarta, corte por mes, corte por teléfono, descuento sobre la tarifa con luz—
 siguen en verde, así que el filtro no se comió ningún caso legítimo. Queda 1 marca.
 
+### S1 y S4 · La base y el puerto se configuran
+
+Commit **«Estructura: la base y el puerto se configuran, la app se exporta (paga S1 y S4)»**.
+`CANCHA_TOTAL_DB` y `CANCHA_TOTAL_PUERTO` apuntan a donde haga falta, con los valores por defecto
+de siempre; el servidor solo escucha cuando se lo arranca directamente y exporta la app.
+
+Evidencia: el andamiaje se quedó sin sus dos rodeos. `test/ayudas/servidor.js` arranca `server.js`
+tal cual, en su propio directorio, y `test/ayudas/puerto-de-prueba.js` se borró por innecesario.
+La suite dio lo mismo antes y después —38 pruebas, 34 en verde, las mismas 4 marcas—, y ahora
+además prueba el arranque real en vez de una copia.
+
+Beneficio inmediato fuera de las pruebas: el sistema se puede levantar en una máquina donde el
+3000 ya esté ocupado, que es exactamente lo que pasó al intentar correrlo en el equipo de trabajo.
+
+### S2 · La regla de cancelación recibe el instante
+
+Commit **«Estructura: la regla de cancelación recibe el instante (paga S2)»**. La decisión salió
+del manejador de la ruta a `cancelaciones.js::sePuedeCancelar(reserva, ahora)`. En producción se le
+pasa `new Date()`; una prueba le pasa el instante que quiera comprobar.
+
+Evidencia: `test/cancelacion-unidad.test.js` recorre el borde de las 24 horas minuto a minuto sin
+levantar el servidor y **sin mirar el reloj**, algo que antes era imposible.
+
+Lo que queda, y es sano que quede: las pruebas de recorrido siguen congelando el `Date` del
+proceso con `test/ayudas/reloj-fijo.js`, porque el servidor lee la hora del sistema operativo en el
+borde —como debe ser—. La diferencia es que ahora eso solo hace falta para el recorrido completo,
+no para comprobar la regla.
+
+### H5 · El plazo se mide contra la hora del partido
+
+Commit **«Comportamiento: el plazo de cancelación se mide contra la hora del partido (cierra H5)»**.
+`sePuedeCancelar` construye el instante en que arranca el partido —su fecha a la hora en punto del
+bloque— y exige 24 horas de margen contra el «ahora» que recibe.
+
+Evidencia: la prueba de recorrido de H5 pasa sin que se le tocara la aserción, y las seis pruebas
+de unidad nuevas fijan el borde por los dos lados: a las 24 horas exactas todavía se cancela, un
+minuto después ya no. Se fue la última marca: **44 pruebas, 44 en verde, 0 marcas**.
+
+El arreglo corrige los dos lados del defecto: el partido de mañana a las 8:00 ya no se cancela
+gratis a las 11 de la noche, y el de hoy a las 21:00 sí se puede cancelar a las 8 de la mañana si
+corresponde —antes no, aunque faltaran 13 horas—.
+
 ## Lo que la suite no cubre, y por qué
 
 - **E14** (el precio queda congelado con la reserva) — comprobarlo exige cambiar la tarifa entre
-  dos momentos, y la tarifa no es configurable (S3). Queda sin prueba hasta que S3 se pague.
+  dos momentos, y la tarifa es una constante del módulo, no un dato configurable. Queda sin prueba
+  mientras los precios no se puedan cambiar sin editar el código.
 - **Sección 9 de la especificación** (sin control de acceso, sin edición, se admite fecha pasada)
   — son ausencias declaradas, no reglas. No se prueba lo que el negocio no pidió.
 - **Sección 8** (feriados, temporada alta) — código inactivo. No describe comportamiento.
