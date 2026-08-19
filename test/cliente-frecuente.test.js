@@ -57,7 +57,7 @@ test('la tercera reserva del mes todavía no lleva descuento', async () => {
 
 // Falla si: las reservas canceladas vuelven a contar. Frecuente es el que juega,
 // no el que aparta: con dos activas y una cancelada, esta es la tercera.
-test('las reservas canceladas no cuentan para el descuento', { todo: 'Hallazgo H4' }, async () => {
+test('las reservas canceladas no cuentan para el descuento', async () => {
   await conServidor(AHORA, async (app) => {
     historial(app, [
       { fecha: '2026-03-02' },

@@ -17,7 +17,7 @@ El avance se mide contando marcas quitadas.
 | H1 | E13 · La tarifa con luz (₡20.000) rige desde las **17:00**: la luz se enciende a las 5 de la tarde y ese partido ya va con luz | Cobraba ₡15.000 a las 17:00; la tarifa alta arrancaba a las 18:00. Estaba escrito tres veces (`server.js:127`, `server.js:279`, `server.js:369`), así que el mismo error aparecía en la tabla de disponibilidad, en el cobro y en el precio estimado | comportamiento | `test/tarifas.test.js::el bloque de las 17:00, el primero con luz, se cobra a ₡20.000` | **cerrado** · ver abajo |
 | H2 | E6 · El teléfono es obligatorio | Aceptaba la reserva con el teléfono vacío y la guardaba. El cliente quedaba sin forma de ser ubicado, y todas las reservas sin teléfono compartían el mismo contador de frecuente | comportamiento | `test/datos-de-la-reserva.test.js::no guarda la reserva si el teléfono viene vacío` | **cerrado** · ver abajo |
 | H3 | E6 · El teléfono son exactamente 8 dígitos | No validaba el formato: aceptaba 7 dígitos, 9 dígitos y texto libre | comportamiento | `test/datos-de-la-reserva.test.js::no guarda la reserva si el teléfono no son 8 dígitos` | **cerrado** · ver abajo |
-| H4 | E18 · Las reservas canceladas no cuentan para el descuento de frecuente | Las cuenta: el `COUNT(*)` del conteo mensual no filtra por estado. Con dos reservas activas y una cancelada, la siguiente ya sale con 10% de descuento | comportamiento | `test/cliente-frecuente.test.js::las reservas canceladas no cuentan para el descuento` | abierto |
+| H4 | E18 · Las reservas canceladas no cuentan para el descuento de frecuente | Las contaba: el `COUNT(*)` del conteo mensual no filtraba por estado. Con dos reservas activas y una cancelada, la siguiente ya salía con 10% de descuento | comportamiento | `test/cliente-frecuente.test.js::las reservas canceladas no cuentan para el descuento` | **cerrado** · ver abajo |
 | H5 | E21, E22 · El plazo de cancelación se mide contra la **hora** de inicio del partido | Compara solo la fecha (`reserva.fecha > hoy`). Un partido de mañana a las 8:00 se cancela sin cargo a las 11 de la noche de hoy, con 9 horas de margen. El mismo defecto endurece el otro lado: un partido de hoy a las 21:00 no se puede cancelar ni a las 8 de la mañana | comportamiento | `test/cancelacion.test.js::no cancela un partido de mañana temprano si ya es de noche` | abierto |
 
 ## Estructura
@@ -70,6 +70,16 @@ sin el campo `telefono` reventaba la consulta del descuento con un valor `undefi
 normaliza a cadena vacía y se rechaza con un mensaje.
 
 Evidencia: las dos pruebas pasan sin que se les tocara la aserción. Las marcas bajaron de 4 a 2.
+
+### H4 · Frecuente es el que juega, no el que aparta
+
+Commit **«Comportamiento: las canceladas no cuentan para el descuento (cierra H4)»**. Al conteo
+mensual del teléfono se le agregó `AND estado = 'activa'`. Se podía llegar al 10% apartando y
+cancelando, sin haber jugado nunca.
+
+Evidencia: la prueba pasa sin que se le tocara la aserción, y las otras cuatro del descuento
+—umbral en la cuarta, corte por mes, corte por teléfono, descuento sobre la tarifa con luz—
+siguen en verde, así que el filtro no se comió ningún caso legítimo. Queda 1 marca.
 
 ## Lo que la suite no cubre, y por qué
 
