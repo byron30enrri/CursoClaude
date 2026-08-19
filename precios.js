@@ -8,8 +8,9 @@
 const TARIFA_DIURNA = 15000;
 const TARIFA_CON_LUZ = 20000;
 
-// A esta hora se enciende la luz y empieza a cobrarse la tarifa alta.
-const HORA_EN_QUE_SE_ENCIENDE_LA_LUZ = 18;
+// A esta hora se enciende la luz y empieza a cobrarse la tarifa alta: las 5 de
+// la tarde. El partido de las 17:00 ya se juega con luz y se cobra como tal.
+const HORA_EN_QUE_SE_ENCIENDE_LA_LUZ = 17;
 
 function calcularTarifa(hora) {
   return hora >= HORA_EN_QUE_SE_ENCIENDE_LA_LUZ ? TARIFA_CON_LUZ : TARIFA_DIURNA;

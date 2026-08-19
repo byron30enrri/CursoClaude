@@ -14,7 +14,7 @@ El avance se mide contando marcas quitadas.
 
 | # | Condición (de la especificación) | Qué hace hoy | Clase | Prueba | Cierre |
 |---|---|---|---|---|---|
-| H1 | E13 · La tarifa con luz (₡20.000) rige desde las **17:00**: la luz se enciende a las 5 de la tarde y ese partido ya va con luz | Cobra ₡15.000 a las 17:00; la tarifa alta arranca a las 18:00. Está escrito tres veces (`server.js:127`, `server.js:279`, `server.js:369`), así que el mismo error aparece en la tabla de disponibilidad, en el cobro y en el precio estimado | comportamiento | `test/tarifas.test.js::el bloque de las 17:00, el primero con luz, se cobra a ₡20.000` | abierto |
+| H1 | E13 · La tarifa con luz (₡20.000) rige desde las **17:00**: la luz se enciende a las 5 de la tarde y ese partido ya va con luz | Cobraba ₡15.000 a las 17:00; la tarifa alta arrancaba a las 18:00. Estaba escrito tres veces (`server.js:127`, `server.js:279`, `server.js:369`), así que el mismo error aparecía en la tabla de disponibilidad, en el cobro y en el precio estimado | comportamiento | `test/tarifas.test.js::el bloque de las 17:00, el primero con luz, se cobra a ₡20.000` | **cerrado** · ver abajo |
 | H2 | E6 · El teléfono es obligatorio | Acepta la reserva con el teléfono vacío y la guarda. El cliente queda sin forma de ser ubicado, y todas las reservas sin teléfono comparten el mismo contador de frecuente | comportamiento | `test/datos-de-la-reserva.test.js::no guarda la reserva si el teléfono viene vacío` | abierto |
 | H3 | E6 · El teléfono son exactamente 8 dígitos | No valida el formato: acepta 7 dígitos, 9 dígitos y texto libre | comportamiento | `test/datos-de-la-reserva.test.js::no guarda la reserva si el teléfono no son 8 dígitos` | abierto |
 | H4 | E18 · Las reservas canceladas no cuentan para el descuento de frecuente | Las cuenta: el `COUNT(*)` del conteo mensual no filtra por estado. Con dos reservas activas y una cancelada, la siguiente ya sale con 10% de descuento | comportamiento | `test/cliente-frecuente.test.js::las reservas canceladas no cuentan para el descuento` | abierto |
@@ -30,8 +30,36 @@ durante— cada arreglo de comportamiento.
 |---|---|---|---|---|---|
 | S1 | Arrancar el sistema contra una base de datos de prueba | `server.js` abre la base en una ruta fija (`__dirname/reservas.db`), no exporta la app y llama a `listen()` al cargarse. No hay configuración por entorno | estructura | `test/ayudas/servidor.js` copia `server.js` a un directorio temporal y lo arranca ahí, para no tocar la base de la administradora | abierto |
 | S2 | Comprobar la regla de las 24 horas de forma determinista | La hora del sistema se lee con `new Date()` dentro de `hoyISO()`; no hay forma de inyectarle un reloj. Sin eso, el resultado de la prueba dependería de a qué hora se corra la suite | estructura | `test/ayudas/reloj-fijo.js` congela `Date` con `node --require` antes de cargar el servidor | abierto |
-| S3 | Probar la tarifa como unidad | El cálculo de la tarifa no existe como función: está escrito dentro del manejador de `POST /reservas` y repetido literal en la tabla de disponibilidad y en `/api/cotizar`. Un cambio de tarifa exige tres ediciones y cualquiera de las tres se puede olvidar — es exactamente lo que sostiene a H1 | estructura | Se prueba de punta a punta creando la reserva y mirando el monto guardado | abierto |
+| S3 | Probar la tarifa como unidad | El cálculo de la tarifa no existía como función: estaba escrito dentro del manejador de `POST /reservas` y repetido literal en la tabla de disponibilidad y en `/api/cotizar`. Un cambio de tarifa exigía tres ediciones y cualquiera de las tres se podía olvidar — era exactamente lo que sostenía a H1 | estructura | — | **cerrado** · ver abajo |
 | S4 | Correr la suite en una máquina con el sistema levantado | El puerto 3000 está escrito en el código y no se puede configurar | estructura | `test/ayudas/puerto-de-prueba.js` redirige el `listen` a un puerto libre | abierto |
+
+## Cierres
+
+### S3 · La tarifa vive en un solo lugar
+
+Commit **«Estructura: la tarifa vive en un solo lugar (paga S3)»**. El cálculo salió de los tres
+lugares donde estaba copiado y quedó en `precios.js::calcularTarifa`, que `server.js` llama desde
+la disponibilidad, el cobro y la cotización.
+
+Evidencia de que no cambió comportamiento: la puerta dio lo mismo antes y después del commit —35
+pruebas, 30 en verde y los mismos 5 hallazgos marcados—. El umbral quedó en las 18:00 a propósito:
+mover no es arreglar.
+
+Evidencia de que la deuda quedó pagada: `test/tarifa-unidad.test.js` comprueba la regla hora por
+hora sin levantar el servidor, algo que antes era imposible.
+
+### H1 · La luz se enciende a las 17:00
+
+Commit **«Comportamiento: la tarifa con luz empieza a las 17:00 (cierra H1)»**. Una sola línea en
+`precios.js`: `HORA_EN_QUE_SE_ENCIENDE_LA_LUZ` pasó de 18 a 17.
+
+Evidencia: la prueba de H1 pasa **sin que se le tocara la aserción**; lo único que se le quitó fue
+la marca de fallo esperado. Las marcas bajaron de 5 a 4 y la suite pasó de 30 a 34 pruebas en
+verde (las 3 nuevas de unidad más la que cerró).
+
+Por haber pagado S3 primero, el arreglo alcanzó de una vez a los tres lugares donde el negocio
+veía el precio: la tabla de disponibilidad de las 17:00 ahora muestra ₡20.000, el cobro guarda
+₡20.000 y el precio estimado del formulario dice ₡20.000.
 
 ## Lo que la suite no cubre, y por qué
 

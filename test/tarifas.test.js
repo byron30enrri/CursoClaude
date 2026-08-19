@@ -43,7 +43,7 @@ test('el bloque de las 16:00, el último sin luz, se cobra a ₡15.000', async (
 
 // Falla si: la tarifa con luz deja de empezar a las 17:00. Es el borde exacto de
 // la regla: la luz se enciende a las 5 de la tarde y ese partido ya va con luz.
-test('el bloque de las 17:00, el primero con luz, se cobra a ₡20.000', { todo: 'Hallazgo H1' }, async () => {
+test('el bloque de las 17:00, el primero con luz, se cobra a ₡20.000', async () => {
   assert.equal(await precioCobrado(17, '88110003'), 20000);
 });
 
