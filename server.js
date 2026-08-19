@@ -5,6 +5,7 @@ const express = require('express');
 const Database = require('better-sqlite3');
 const path = require('path');
 const { calcularTarifa } = require('./precios');
+const { sePuedeCancelar } = require('./cancelaciones');
 
 const app = express();
 app.use(express.urlencoded({ extended: true }));
@@ -323,9 +324,8 @@ app.post('/reservas/:id/cancelar', (req, res) => {
     return res.send(layout('Error', `<div class="error">La reserva #${id} ya estaba cancelada.</div><p><a href="/dia/${reserva.fecha}">Volver</a></p>`));
   }
 
-  // Regla de las 24 horas: la reserva tiene que ser para una fecha futura.
-  const hoyFecha = hoyISO();
-  if (reserva.fecha > hoyFecha) {
+  // Regla de las 24 horas de anticipación.
+  if (sePuedeCancelar(reserva, new Date())) {
     db.prepare(`UPDATE reservas SET estado = 'cancelada' WHERE id = ?`).run(id);
     return res.send(layout('Cancelada', `<div class="ok">Reserva #${id} cancelada.</div><p><a href="/dia/${reserva.fecha}">Volver</a></p>`));
   } else {
