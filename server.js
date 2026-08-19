@@ -10,7 +10,14 @@ const app = express();
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 
-const db = new Database(path.join(__dirname, 'reservas.db'));
+// La base y el puerto se pueden apuntar a otro lado sin editar este archivo.
+// Hace falta para levantar una copia contra una base desechable —las pruebas no
+// deben tocar la base de la administradora— y para arrancar el sistema en una
+// máquina donde el 3000 ya esté ocupado.
+const RUTA_DB = process.env.CANCHA_TOTAL_DB || path.join(__dirname, 'reservas.db');
+const PUERTO = Number(process.env.CANCHA_TOTAL_PUERTO) || 3000;
+
+const db = new Database(RUTA_DB);
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS reservas (
@@ -361,7 +368,12 @@ app.get('/api/cotizar', (req, res) => {
   res.json({ precio, precioFormateado: formatColones(precio) });
 });
 
-const PUERTO = 3000;
-app.listen(PUERTO, () => {
-  console.log(`Cancha Total F5 escuchando en el puerto ${PUERTO}`);
-});
+// Solo se pone a escuchar cuando se arranca directamente (`npm start`). Al
+// requerirlo desde otro archivo queda la app disponible sin ocupar el puerto.
+if (require.main === module) {
+  app.listen(PUERTO, () => {
+    console.log(`Cancha Total F5 escuchando en el puerto ${PUERTO}`);
+  });
+}
+
+module.exports = { app, db };

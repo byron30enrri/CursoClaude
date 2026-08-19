@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const Database = require('better-sqlite3');
 
-const RUTA_DB = path.join(__dirname, 'reservas.db');
+const RUTA_DB = process.env.CANCHA_TOTAL_DB || path.join(__dirname, 'reservas.db');
 
 if (fs.existsSync(RUTA_DB)) {
   fs.unlinkSync(RUTA_DB);
