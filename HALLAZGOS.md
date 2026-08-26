@@ -7,8 +7,9 @@ Cuando se levantó la red, cada hallazgo quedó con su prueba escrita y marcada 
 hallazgo conocido no la ponía en rojo, una regresión nueva sí. El avance se midió contando marcas
 quitadas: **5 → 4 → 2 → 1 → 0**.
 
-> **Estado: los 9 hallazgos están cerrados.** La suite corre con 44 pruebas, 44 en verde y ninguna
-> marca de fallo esperado. Desde ahora, cualquier rojo de `verificar.sh` es una regresión.
+> **Estado: los 10 hallazgos están cerrados** (los 9 del sistema entregado más H6, que salió del
+> análisis de la migración a Postgres). La suite corre con 45 pruebas, 45 en verde y ninguna marca
+> de fallo esperado. Desde ahora, cualquier rojo de `verificar.sh` es una regresión.
 
 Se dejan anotados con su historia completa: son lo que el sistema entregado hacía mal y la
 evidencia de cómo se cerró cada uno.
