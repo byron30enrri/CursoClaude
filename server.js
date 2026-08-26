@@ -423,4 +423,9 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, pool };
+// El export por defecto es la app misma: Vercel arranca este archivo como
+// entrada y exige que lo exportado sea una función o un servidor. El resto
+// cuelga como propiedades para quien importe { app } o { pool }.
+module.exports = app;
+module.exports.app = app;
+module.exports.pool = pool;
