@@ -18,7 +18,7 @@ test('no vende dos veces el mismo bloque de la misma cancha', async () => {
     await app.reservar({ cancha: 1, fecha: FECHA, hora: 10, cliente: 'Primero', telefono: '88110011' });
     await app.reservar({ cancha: 1, fecha: FECHA, hora: 10, cliente: 'Segundo', telefono: '88110022' });
 
-    const activas = app.activas(1, FECHA, 10);
+    const activas = await app.activas(1, FECHA, 10);
     assert.equal(activas.length, 1);
     assert.equal(activas[0].cliente, 'Primero');
   });
@@ -30,22 +30,22 @@ test('el mismo bloque en la otra cancha se vende igual', async () => {
     await app.reservar({ cancha: 1, fecha: FECHA, hora: 10, cliente: 'Primero', telefono: '88110011' });
     await app.reservar({ cancha: 2, fecha: FECHA, hora: 10, cliente: 'Segundo', telefono: '88110022' });
 
-    assert.equal(app.activas(1, FECHA, 10).length, 1);
-    assert.equal(app.activas(2, FECHA, 10).length, 1);
+    assert.equal((await app.activas(1, FECHA, 10)).length, 1);
+    assert.equal((await app.activas(2, FECHA, 10)).length, 1);
   });
 });
 
 // Falla si: una cancelación deja el bloque marcado como ocupado.
 test('después de cancelar a tiempo, el bloque se vuelve a vender', async () => {
   await conServidor(AHORA, async (app) => {
-    const id = app.sembrar({
+    const id = await app.sembrar({
       cancha: 1, fecha: FECHA, hora: 10, cliente: 'Primero', telefono: '88110011', precio: 15000,
     });
 
     await app.cancelar(id);
     await app.reservar({ cancha: 1, fecha: FECHA, hora: 10, cliente: 'Segundo', telefono: '88110022' });
 
-    const activas = app.activas(1, FECHA, 10);
+    const activas = await app.activas(1, FECHA, 10);
     assert.equal(activas.length, 1);
     assert.equal(activas[0].cliente, 'Segundo');
   });
@@ -71,7 +71,7 @@ test('la disponibilidad del día muestra los 14 bloques de cada cancha, de 8:00 
 // Falla si: la disponibilidad deja de reflejar lo que ya se vendió.
 test('la disponibilidad marca ocupado el bloque vendido y libre el resto', async () => {
   await conServidor(AHORA, async (app) => {
-    app.sembrar({
+    await app.sembrar({
       cancha: 1, fecha: FECHA, hora: 10, cliente: 'Primero', telefono: '88110011', precio: 15000,
     });
 
@@ -86,7 +86,7 @@ test('la disponibilidad marca ocupado el bloque vendido y libre el resto', async
 // Falla si: una reserva cancelada vuelve a contar como ocupación.
 test('una reserva cancelada no ocupa el bloque en la disponibilidad', async () => {
   await conServidor(AHORA, async (app) => {
-    app.sembrar({
+    await app.sembrar({
       cancha: 1, fecha: FECHA, hora: 10, cliente: 'Primero', telefono: '88110011',
       precio: 15000, estado: 'cancelada',
     });
@@ -94,5 +94,34 @@ test('una reserva cancelada no ocupa el bloque en la disponibilidad', async () =
     const { html } = await app.ver('/disponibilidad/cancha1?fecha=' + FECHA);
 
     assert.ok(!html.includes('Ocupado'), 'ningún bloque debería figurar ocupado');
+  });
+});
+
+// Falla si: se quita el índice único que hace cumplir la regla en la base.
+// El chequeo de la aplicación revisa antes de guardar, pero entre el chequeo y
+// la inserción hay un hueco; con varias instancias a la vez (serverless), dos
+// peticiones simultáneas podían pasar el chequeo las dos. La garantía real
+// tiene que vivir en la base: una segunda reserva activa del mismo bloque se
+// rechaza aunque el chequeo se la haya saltado.
+test('la base rechaza una segunda reserva activa del mismo bloque aunque el chequeo se salte', async () => {
+  await conServidor(AHORA, async (app) => {
+    await app.sembrar({
+      cancha: 1, fecha: FECHA, hora: 10, cliente: 'Primero', telefono: '88110011', precio: 15000,
+    });
+
+    await assert.rejects(
+      app.sembrar({
+        cancha: 1, fecha: FECHA, hora: 10, cliente: 'Colado', telefono: '88110022', precio: 15000,
+      }),
+      /reservas_bloque_activo/
+    );
+
+    // Y una cancelada en el mismo bloque sí entra: el índice solo vigila activas.
+    await app.sembrar({
+      cancha: 1, fecha: FECHA, hora: 10, cliente: 'Histórico', telefono: '88110033',
+      precio: 15000, estado: 'cancelada',
+    });
+
+    assert.equal((await app.activas(1, FECHA, 10)).length, 1);
   });
 });

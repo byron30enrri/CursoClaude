@@ -2,28 +2,33 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Sistema de reservas de **Cancha Total F5** (dos canchas de fútbol 5). Node + Express +
-better-sqlite3, vistas renderizadas en el servidor. Sin build, sin linter, sin TypeScript.
+Sistema de reservas de **Cancha Total F5** (dos canchas de fútbol 5). Node + Express + Postgres
+(Neon, cliente `pg`), vistas renderizadas en el servidor. Sin build, sin linter, sin TypeScript.
+Desplegado en Vercel: `api/index.js` exporta la app y `vercel.json` enruta todo a la función.
 
 Este repositorio vive dentro de `CASO5/` del curso pero es un repo git propio: los comandos y los
 commits van desde acá, no desde la raíz del curso.
 
 ## Comandos
 
+Antes de correr nada: copiar `.env.ejemplo` como `.env` y completar `DATABASE_URL` (producción,
+endpoint *pooled* de Neon) y `DATABASE_URL_PRUEBAS` (base aparte para la suite; el ayudante crea
+y borra esquemas ahí). Los scripts cargan `.env` solos con `--env-file-if-exists`. **`.env` no se
+versiona.**
+
 ```bash
 npm install              # única vez; el repo se entrega sin node_modules
 npm start                # servidor en http://localhost:3000
-npm run datos            # BORRA reservas.db y la recrea con 10 reservas de ejemplo
-npm test                 # suite completa (node:test, sin framework externo)
+npm run datos            # BORRA la tabla de reservas en DATABASE_URL y la resiembra
+npm test                 # suite completa (node:test, sin framework externo), ~2 min
 ./verificar.sh           # la puerta: corre la suite; sale 0 si pasa, 2 si falla
 ```
 
-La base y el puerto se mueven por entorno, sin editar código:
+El puerto se mueve por entorno, sin editar código: `CANCHA_TOTAL_PUERTO=3100 npm start`.
+`CANCHA_TOTAL_ESQUEMA` apunta la conexión a otro esquema de Postgres (lo usa la suite).
 
-```bash
-CANCHA_TOTAL_PUERTO=3100 npm start                       # si el 3000 está ocupado
-CANCHA_TOTAL_DB=/tmp/prueba.db npm start                 # contra otra base
-```
+Desplegar: `npx vercel` (preview) y `npx vercel --prod`, desde esta carpeta. `DATABASE_URL` se
+configura en Vercel como variable de entorno, nunca en el código.
 
 Una sola prueba, por archivo o por nombre:
 
@@ -48,7 +53,7 @@ especificación. Si una prueba y el código discrepan, el que está mal es el c�
 
 ## Hallazgos: cómo se anota lo que no se arregla en el momento
 
-`HALLAZGOS.md` es el registro de lo que el sistema entregado no cumplía. **Hoy están los 9
+`HALLAZGOS.md` es el registro de lo que el sistema entregado no cumplía. **Hoy están los 10
 cerrados y la suite corre sin ninguna marca**, así que cualquier rojo de `verificar.sh` es una
 regresión y hay que tratarlo como tal.
 
@@ -76,18 +81,24 @@ y cierra un hallazgo. `git log` es el ejemplo: cada arreglo tiene su commit de e
 
 ## Arquitectura
 
-- **`server.js`** — casi todo el sistema: el esquema SQL, las consultas, el HTML (función
-  `layout()` con las plantillas de cada página) y las 7 rutas. La mayoría de las reglas de negocio
-  siguen dentro de los manejadores; esa es la deuda de fondo que queda.
+- **`server.js`** — casi todo el sistema: las consultas, el HTML (función `layout()` con las
+  plantillas de cada página) y las 7 rutas, todas async con un envoltorio que manda los errores de
+  base al middleware de error. La mayoría de las reglas de negocio siguen dentro de los
+  manejadores; esa es la deuda de fondo que queda.
+- **`conexion.js`** — el pool de `pg` en un solo lugar (`DATABASE_URL`, TLS según el host,
+  `CANCHA_TOTAL_ESQUEMA` para el search_path).
+- **`esquema.js`** — el DDL una sola vez, incluido el índice único parcial
+  `reservas_bloque_activo` que hace cumplir en la base que un bloque no se venda dos veces
+  (con varias instancias serverless el chequeo de la aplicación no alcanza).
 - **`precios.js`** — `calcularTarifa(hora)`. La llaman los tres lugares donde el negocio ve un
   precio (tabla de disponibilidad, cobro en `POST /reservas`, cotización de `GET /api/cotizar`).
   Antes estaba copiada en los tres y eso sostenía un defecto de tarifa.
 - **`cancelaciones.js`** — `sePuedeCancelar(reserva, ahora)`. Recibe el instante en vez de leer el
   reloj: por eso se puede comprobar hora por hora. Producción le pasa `new Date()`.
-- **`datos.js`** — semilla de desarrollo. Repite el esquema de `server.js` y su propio `fechaISO()`.
-- **`reservas.db`** — SQLite, ignorada por git; la ruta sale de `CANCHA_TOTAL_DB`. Una sola tabla
-  `reservas`; cancelar no borra la fila, cambia `estado` a `cancelada`. La ocupación de un bloque
-  se consulta siempre filtrando `estado = 'activa'`, y el conteo de cliente frecuente también.
+- **`datos.js`** — semilla: borra la tabla en `DATABASE_URL` y la resiembra.
+- Una sola tabla `reservas`; cancelar no borra la fila, cambia `estado` a `cancelada`. La
+  ocupación se consulta siempre filtrando `estado = 'activa'`, y el conteo de frecuente también.
+  `fecha` y `hora` son TEXT e INTEGER a propósito: las consultas comparan cadenas `AAAA-MM-DD`.
 - El precio se **congela** en la fila al crear la reserva; la lista del día muestra ese monto
   guardado, no uno recalculado.
 
@@ -101,8 +112,9 @@ Dos niveles, y el nivel de cada prueba está declarado en el encabezado de su ar
   bordes que merece muchos casos.
 
 Las de recorrido pasan por `conServidor(ahora, async (app) => { ... })` de `test/ayudas/servidor.js`,
-que por cada prueba arranca un servidor propio apuntado a una base desechable y a un puerto libre
-(`CANCHA_TOTAL_DB`, `CANCHA_TOTAL_PUERTO`). Se arranca `server.js` tal cual, sin copiarlo.
+que por cada prueba arranca un servidor propio en un puerto libre, apuntado a un **esquema de
+Postgres desechable** (`prueba_<aleatorio>` en `DATABASE_URL_PRUEBAS`) que se borra al terminar.
+Ninguna prueba hereda estado de otra. La suite tarda ~2 min porque cada consulta sale a la red.
 
 Queda un solo andamio: `test/ayudas/reloj-fijo.js` congela el `Date` del proceso con
 `node --require` antes de cargar el servidor, porque el sistema lee la hora del sistema operativo

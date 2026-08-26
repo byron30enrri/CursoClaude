@@ -15,9 +15,9 @@ const { conServidor } = require('./ayudas/servidor');
 const AHORA = '2026-03-10T10:00:00';
 const TELEFONO = '88112233';
 
-function historial(app, reservas) {
+async function historial(app, reservas) {
   for (const reserva of reservas) {
-    app.sembrar({
+    await app.sembrar({
       cancha: 1,
       cliente: 'Los Tigres FC',
       telefono: TELEFONO,
@@ -32,26 +32,26 @@ function historial(app, reservas) {
 // Falla si: cambia el umbral de cuatro reservas o el 10% de descuento.
 test('la cuarta reserva del mes lleva 10% de descuento', async () => {
   await conServidor(AHORA, async (app) => {
-    historial(app, [{ fecha: '2026-03-02' }, { fecha: '2026-03-03' }, { fecha: '2026-03-04' }]);
+    await historial(app, [{ fecha: '2026-03-02' }, { fecha: '2026-03-03' }, { fecha: '2026-03-04' }]);
 
     await app.reservar({
       cancha: 1, fecha: '2026-03-20', hora: 10, cliente: 'Los Tigres FC', telefono: TELEFONO,
     });
 
-    assert.equal(app.ultima().precio, 13500);
+    assert.equal((await app.ultima()).precio, 13500);
   });
 });
 
 // Falla si: el descuento se adelanta a la tercera reserva.
 test('la tercera reserva del mes todavía no lleva descuento', async () => {
   await conServidor(AHORA, async (app) => {
-    historial(app, [{ fecha: '2026-03-02' }, { fecha: '2026-03-03' }]);
+    await historial(app, [{ fecha: '2026-03-02' }, { fecha: '2026-03-03' }]);
 
     await app.reservar({
       cancha: 1, fecha: '2026-03-20', hora: 10, cliente: 'Los Tigres FC', telefono: TELEFONO,
     });
 
-    assert.equal(app.ultima().precio, 15000);
+    assert.equal((await app.ultima()).precio, 15000);
   });
 });
 
@@ -59,7 +59,7 @@ test('la tercera reserva del mes todavía no lleva descuento', async () => {
 // no el que aparta: con dos activas y una cancelada, esta es la tercera.
 test('las reservas canceladas no cuentan para el descuento', async () => {
   await conServidor(AHORA, async (app) => {
-    historial(app, [
+    await historial(app, [
       { fecha: '2026-03-02' },
       { fecha: '2026-03-03' },
       { fecha: '2026-03-04', estado: 'cancelada' },
@@ -69,27 +69,27 @@ test('las reservas canceladas no cuentan para el descuento', async () => {
       cancha: 1, fecha: '2026-03-20', hora: 10, cliente: 'Los Tigres FC', telefono: TELEFONO,
     });
 
-    assert.equal(app.ultima().precio, 15000);
+    assert.equal((await app.ultima()).precio, 15000);
   });
 });
 
 // Falla si: el conteo deja de acotarse al mes del partido.
 test('el conteo es del mes del partido: lo del mes anterior no suma', async () => {
   await conServidor(AHORA, async (app) => {
-    historial(app, [{ fecha: '2026-02-02' }, { fecha: '2026-02-03' }, { fecha: '2026-02-04' }]);
+    await historial(app, [{ fecha: '2026-02-02' }, { fecha: '2026-02-03' }, { fecha: '2026-02-04' }]);
 
     await app.reservar({
       cancha: 1, fecha: '2026-03-20', hora: 10, cliente: 'Los Tigres FC', telefono: TELEFONO,
     });
 
-    assert.equal(app.ultima().precio, 15000);
+    assert.equal((await app.ultima()).precio, 15000);
   });
 });
 
 // Falla si: el cliente se deja de identificar por su teléfono.
 test('el conteo es por teléfono: las reservas de otro cliente no suman', async () => {
   await conServidor(AHORA, async (app) => {
-    historial(app, [
+    await historial(app, [
       { fecha: '2026-03-02', telefono: '87000001' },
       { fecha: '2026-03-03', telefono: '87000001' },
       { fecha: '2026-03-04', telefono: '87000001' },
@@ -99,7 +99,7 @@ test('el conteo es por teléfono: las reservas de otro cliente no suman', async 
       cancha: 1, fecha: '2026-03-20', hora: 10, cliente: 'Los Tigres FC', telefono: TELEFONO,
     });
 
-    assert.equal(app.ultima().precio, 15000);
+    assert.equal((await app.ultima()).precio, 15000);
   });
 });
 
@@ -107,12 +107,12 @@ test('el conteo es por teléfono: las reservas de otro cliente no suman', async 
 // aplicarse sobre un monto fijo.
 test('el descuento se calcula sobre la tarifa con luz cuando el partido es de noche', async () => {
   await conServidor(AHORA, async (app) => {
-    historial(app, [{ fecha: '2026-03-02' }, { fecha: '2026-03-03' }, { fecha: '2026-03-04' }]);
+    await historial(app, [{ fecha: '2026-03-02' }, { fecha: '2026-03-03' }, { fecha: '2026-03-04' }]);
 
     await app.reservar({
       cancha: 1, fecha: '2026-03-20', hora: 19, cliente: 'Los Tigres FC', telefono: TELEFONO,
     });
 
-    assert.equal(app.ultima().precio, 18000);
+    assert.equal((await app.ultima()).precio, 18000);
   });
 });

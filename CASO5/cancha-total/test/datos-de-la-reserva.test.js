@@ -24,7 +24,7 @@ async function intentarReserva(cambios) {
   let guardadas;
   await conServidor(AHORA, async (app) => {
     await app.reservar({ ...VALIDA, ...cambios });
-    guardadas = app.reservas();
+    guardadas = await app.reservas();
   });
   return guardadas;
 }
