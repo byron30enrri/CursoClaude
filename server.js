@@ -5,6 +5,7 @@ const express = require('express');
 const Database = require('better-sqlite3');
 const path = require('path');
 const { calcularTarifa } = require('./precios');
+const { asegurarEsquema } = require('./esquema');
 const { sePuedeCancelar } = require('./cancelaciones');
 
 const app = express();
@@ -19,20 +20,7 @@ const RUTA_DB = process.env.CANCHA_TOTAL_DB || path.join(__dirname, 'reservas.db
 const PUERTO = Number(process.env.CANCHA_TOTAL_PUERTO) || 3000;
 
 const db = new Database(RUTA_DB);
-
-db.exec(`
-  CREATE TABLE IF NOT EXISTS reservas (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    cancha INTEGER NOT NULL,
-    fecha TEXT NOT NULL,
-    hora INTEGER NOT NULL,
-    cliente TEXT NOT NULL,
-    telefono TEXT,
-    precio INTEGER NOT NULL,
-    estado TEXT NOT NULL DEFAULT 'activa',
-    creada_en TEXT NOT NULL DEFAULT (datetime('now'))
-  )
-`);
+asegurarEsquema(db);
 
 // -----------------------------------------------------------------------
 // Función vieja que ya no usa nadie. Quedó del primer borrador cuando se
