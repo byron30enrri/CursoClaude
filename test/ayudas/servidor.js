@@ -1,20 +1,34 @@
-// Arranca el sistema real contra una base de datos desechable, con el reloj
+// Arranca el sistema real contra un esquema de base desechable, con el reloj
 // congelado y en un puerto libre, y devuelve las operaciones que usa cada prueba.
 //
-// El servidor se arranca tal cual está, apuntándolo a otra base y a otro puerto
-// con CANCHA_TOTAL_DB y CANCHA_TOTAL_PUERTO. Lo único que sigue haciendo falta
-// es congelar el reloj, porque el sistema lee la hora del sistema operativo en
-// el borde y eso no se configura desde afuera.
+// El aislamiento entre pruebas es un esquema de Postgres por prueba, creado en
+// la base de DATABASE_URL_PRUEBAS (una branch aparte, nunca la de producción) y
+// borrado al terminar. Cada prueba sigue sin heredar estado de ninguna otra.
+//
+// Lo único que queda del andamiaje viejo es congelar el reloj, porque el sistema
+// lee la hora del sistema operativo en el borde y eso no se configura desde
+// afuera.
 
 const { spawn } = require('node:child_process');
-const fs = require('node:fs');
+const crypto = require('node:crypto');
 const net = require('node:net');
-const os = require('node:os');
 const path = require('node:path');
-const Database = require('better-sqlite3');
+const { crearPool } = require('../../conexion');
+const { asegurarEsquema } = require('../../esquema');
 
 const RAIZ = path.join(__dirname, '..', '..');
 const RELOJ = path.join(__dirname, 'reloj-fijo.js');
+
+function urlDePruebas() {
+  const url = process.env.DATABASE_URL_PRUEBAS;
+  if (!url) {
+    throw new Error(
+      'Falta DATABASE_URL_PRUEBAS: la suite necesita una base de Postgres ' +
+      'propia (una branch de Neon aparte de producción). Definila en .env.'
+    );
+  }
+  return url;
+}
 
 function puertoLibre() {
   return new Promise((resolver, rechazar) => {
@@ -55,8 +69,14 @@ function esperarListo(proceso) {
  * @param {{ ahora: string }} opciones  `ahora` en formato 'AAAA-MM-DDTHH:MM:SS' (hora local).
  */
 async function arrancar({ ahora }) {
-  const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'cancha-total-prueba-'));
-  const rutaDb = path.join(carpeta, 'reservas.db');
+  const url = urlDePruebas();
+  const esquema = 'prueba_' + crypto.randomBytes(6).toString('hex');
+
+  // El pool ya nace apuntando al esquema de esta prueba; crearlo y ponerle la
+  // tabla es lo primero.
+  const db = crearPool({ url, esquema });
+  await db.query(`CREATE SCHEMA "${esquema}"`);
+  await asegurarEsquema(db);
 
   const puerto = await puertoLibre();
   const base = `http://127.0.0.1:${puerto}`;
@@ -69,7 +89,8 @@ async function arrancar({ ahora }) {
       env: {
         ...process.env,
         RELOJ_FIJO: ahora,
-        CANCHA_TOTAL_DB: rutaDb,
+        DATABASE_URL: url,
+        CANCHA_TOTAL_ESQUEMA: esquema,
         CANCHA_TOTAL_PUERTO: String(puerto),
       },
       windowsHide: true,
@@ -77,8 +98,6 @@ async function arrancar({ ahora }) {
   );
 
   await esperarListo(proceso);
-
-  const db = new Database(rutaDb);
 
   async function enviarFormulario(ruta, campos) {
     const cuerpo = new URLSearchParams();
@@ -97,14 +116,13 @@ async function arrancar({ ahora }) {
 
   return {
     /** Inserta una reserva de partida sin pasar por la aplicación. */
-    sembrar({ cancha, fecha, hora, cliente, telefono, precio, estado = 'activa' }) {
-      const info = db
-        .prepare(
-          `INSERT INTO reservas (cancha, fecha, hora, cliente, telefono, precio, estado)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(cancha, fecha, hora, cliente, telefono, precio, estado);
-      return info.lastInsertRowid;
+    async sembrar({ cancha, fecha, hora, cliente, telefono, precio, estado = 'activa' }) {
+      const { rows } = await db.query(
+        `INSERT INTO reservas (cancha, fecha, hora, cliente, telefono, precio, estado)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        [cancha, fecha, hora, cliente, telefono, precio, estado]
+      );
+      return rows[0].id;
     },
 
     /** Crea una reserva por donde entra la persona: el formulario. */
@@ -121,38 +139,36 @@ async function arrancar({ ahora }) {
       return { codigo: respuesta.status, html: await respuesta.text() };
     },
 
-    reservas() {
-      return db.prepare('SELECT * FROM reservas ORDER BY id').all();
+    async reservas() {
+      const { rows } = await db.query('SELECT * FROM reservas ORDER BY id');
+      return rows;
     },
 
-    activas(cancha, fecha, hora) {
-      return db
-        .prepare(
-          `SELECT * FROM reservas
-           WHERE cancha = ? AND fecha = ? AND hora = ? AND estado = 'activa'`
-        )
-        .all(cancha, fecha, hora);
+    async activas(cancha, fecha, hora) {
+      const { rows } = await db.query(
+        `SELECT * FROM reservas
+         WHERE cancha = $1 AND fecha = $2 AND hora = $3 AND estado = 'activa'`,
+        [cancha, fecha, hora]
+      );
+      return rows;
     },
 
-    ultima() {
-      return db.prepare('SELECT * FROM reservas ORDER BY id DESC LIMIT 1').get();
+    async ultima() {
+      const { rows } = await db.query('SELECT * FROM reservas ORDER BY id DESC LIMIT 1');
+      return rows[0];
     },
 
-    porId(id) {
-      return db.prepare('SELECT * FROM reservas WHERE id = ?').get(id);
+    async porId(id) {
+      const { rows } = await db.query('SELECT * FROM reservas WHERE id = $1', [id]);
+      return rows[0];
     },
 
     async detener() {
-      db.close();
       const terminado = new Promise((resolver) => proceso.once('exit', resolver));
       proceso.kill();
       await terminado;
-      try {
-        fs.rmSync(carpeta, { recursive: true, force: true });
-      } catch {
-        // En Windows el archivo de la base puede quedar tomado un instante más;
-        // es un directorio temporal y el sistema operativo lo recoge.
-      }
+      await db.query(`DROP SCHEMA "${esquema}" CASCADE`);
+      await db.end();
     },
   };
 }

@@ -11,8 +11,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { conServidor } = require('./ayudas/servidor');
 
-function partido(app, { fecha, hora }) {
-  return app.sembrar({
+async function partido(app, { fecha, hora }) {
+  return await app.sembrar({
     cancha: 1, fecha, hora, cliente: 'Los Tigres FC', telefono: '88112233', precio: 15000,
   });
 }
@@ -20,11 +20,11 @@ function partido(app, { fecha, hora }) {
 // Falla si: se deja de permitir la cancelación con holgura.
 test('cancela un partido que falta más de 24 horas', async () => {
   await conServidor('2026-03-10T10:00:00', async (app) => {
-    const id = partido(app, { fecha: '2026-03-12', hora: 8 });
+    const id = await partido(app, { fecha: '2026-03-12', hora: 8 });
 
     await app.cancelar(id);
 
-    assert.equal(app.porId(id).estado, 'cancelada');
+    assert.equal((await app.porId(id)).estado, 'cancelada');
   });
 });
 
@@ -32,11 +32,11 @@ test('cancela un partido que falta más de 24 horas', async () => {
 // exactamente 24 horas y todavía se puede cancelar.
 test('cancela un partido que falta exactamente 24 horas', async () => {
   await conServidor('2026-03-10T08:00:00', async (app) => {
-    const id = partido(app, { fecha: '2026-03-11', hora: 8 });
+    const id = await partido(app, { fecha: '2026-03-11', hora: 8 });
 
     await app.cancelar(id);
 
-    assert.equal(app.porId(id).estado, 'cancelada');
+    assert.equal((await app.porId(id)).estado, 'cancelada');
   });
 });
 
@@ -44,11 +44,11 @@ test('cancela un partido que falta exactamente 24 horas', async () => {
 // Son las 11 de la noche y el partido es mañana a las 8: faltan 9 horas.
 test('no cancela un partido de mañana temprano si ya es de noche', async () => {
   await conServidor('2026-03-10T23:00:00', async (app) => {
-    const id = partido(app, { fecha: '2026-03-11', hora: 8 });
+    const id = await partido(app, { fecha: '2026-03-11', hora: 8 });
 
     await app.cancelar(id);
 
-    assert.equal(app.porId(id).estado, 'activa');
+    assert.equal((await app.porId(id)).estado, 'activa');
   });
 });
 
@@ -56,36 +56,36 @@ test('no cancela un partido de mañana temprano si ya es de noche', async () => 
 // 24 horas de margen.
 test('no cancela un partido del mismo día', async () => {
   await conServidor('2026-03-10T10:00:00', async (app) => {
-    const id = partido(app, { fecha: '2026-03-10', hora: 21 });
+    const id = await partido(app, { fecha: '2026-03-10', hora: 21 });
 
     await app.cancelar(id);
 
-    assert.equal(app.porId(id).estado, 'activa');
+    assert.equal((await app.porId(id)).estado, 'activa');
   });
 });
 
 // Falla si: se permite cancelar hacia atrás un partido que ya se jugó.
 test('no cancela un partido que ya pasó', async () => {
   await conServidor('2026-03-10T10:00:00', async (app) => {
-    const id = partido(app, { fecha: '2026-03-09', hora: 20 });
+    const id = await partido(app, { fecha: '2026-03-09', hora: 20 });
 
     await app.cancelar(id);
 
-    assert.equal(app.porId(id).estado, 'activa');
+    assert.equal((await app.porId(id)).estado, 'activa');
   });
 });
 
 // Falla si: cancelar dos veces deja de ser inocuo.
 test('cancelar una reserva ya cancelada no cambia nada', async () => {
   await conServidor('2026-03-10T10:00:00', async (app) => {
-    const id = app.sembrar({
+    const id = await app.sembrar({
       cancha: 1, fecha: '2026-03-12', hora: 8, cliente: 'Los Tigres FC',
       telefono: '88112233', precio: 15000, estado: 'cancelada',
     });
 
     const { html } = await app.cancelar(id);
 
-    assert.equal(app.porId(id).estado, 'cancelada');
+    assert.equal((await app.porId(id)).estado, 'cancelada');
     assert.ok(html.includes('ya estaba cancelada'));
   });
 });
@@ -96,18 +96,18 @@ test('avisa cuando se intenta cancelar una reserva que no existe', async () => {
     const { html } = await app.cancelar(9999);
 
     assert.ok(html.includes('No existe la reserva'));
-    assert.deepEqual(app.reservas(), []);
+    assert.deepEqual(await app.reservas(), []);
   });
 });
 
 // Falla si: cancelar borra la fila en vez de marcarla.
 test('cancelar no borra la reserva: queda en el historial marcada como cancelada', async () => {
   await conServidor('2026-03-10T10:00:00', async (app) => {
-    const id = partido(app, { fecha: '2026-03-12', hora: 8 });
+    const id = await partido(app, { fecha: '2026-03-12', hora: 8 });
 
     await app.cancelar(id);
 
-    const guardadas = app.reservas();
+    const guardadas = await app.reservas();
     assert.equal(guardadas.length, 1);
     assert.equal(guardadas[0].id, id);
     assert.equal(guardadas[0].estado, 'cancelada');

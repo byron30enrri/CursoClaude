@@ -1,11 +1,10 @@
 // Cancha Total F5 - sistema de reservas
-// Node + Express + better-sqlite3, vistas renderizadas en el servidor.
+// Node + Express + Postgres (pg), vistas renderizadas en el servidor.
 
 const express = require('express');
-const Database = require('better-sqlite3');
-const path = require('path');
 const { calcularTarifa } = require('./precios');
 const { asegurarEsquema } = require('./esquema');
+const { crearPool } = require('./conexion');
 const { sePuedeCancelar } = require('./cancelaciones');
 
 const app = express();
@@ -16,11 +15,22 @@ app.use(express.json());
 // Hace falta para levantar una copia contra una base desechable —las pruebas no
 // deben tocar la base de la administradora— y para arrancar el sistema en una
 // máquina donde el 3000 ya esté ocupado.
-const RUTA_DB = process.env.CANCHA_TOTAL_DB || path.join(__dirname, 'reservas.db');
 const PUERTO = Number(process.env.CANCHA_TOTAL_PUERTO) || 3000;
 
-const db = new Database(RUTA_DB);
-asegurarEsquema(db);
+const pool = crearPool();
+
+// El esquema se asegura una sola vez, antes de la primera consulta. No puede
+// correr al cargar el módulo porque ahora es una operación de red.
+let esquemaListo = null;
+app.use((req, res, next) => {
+  if (!esquemaListo) esquemaListo = asegurarEsquema(pool);
+  esquemaListo.then(() => next(), next);
+});
+
+// Express 4 no captura promesas rechazadas: cada manejador async se envuelve
+// para que un error de base termine en el middleware de error y no cuelgue la
+// petición.
+const asincrono = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // -----------------------------------------------------------------------
 // Función vieja que ya no usa nadie. Quedó del primer borrador cuando se
@@ -46,26 +56,41 @@ function formatColones(monto) {
   return '₡' + Math.round(monto).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
-function checkDisponible(cancha, fecha, hora) {
-  const fila = db.prepare(
+async function checkDisponible(cancha, fecha, hora) {
+  const { rows } = await pool.query(
     `SELECT COUNT(*) AS total FROM reservas
-     WHERE cancha = ? AND fecha = ? AND hora = ? AND estado = 'activa'`
-  ).get(cancha, fecha, hora);
-  return fila.total === 0;
+     WHERE cancha = $1 AND fecha = $2 AND hora = $3 AND estado = 'activa'`,
+    [cancha, fecha, hora]
+  );
+  return Number(rows[0].total) === 0;
 }
 
-function getReservasDelDia(fecha) {
-  return db.prepare(
-    `SELECT * FROM reservas WHERE fecha = ? ORDER BY cancha, hora`
-  ).all(fecha);
+// La ocupación de un día entero en una sola consulta. Las páginas de
+// disponibilidad la usan en lugar de preguntar bloque por bloque: contra una
+// base remota, 28 consultas por carga serían 28 viajes de red.
+async function getOcupacionDelDia(fecha) {
+  const { rows } = await pool.query(
+    `SELECT cancha, hora FROM reservas WHERE fecha = $1 AND estado = 'activa'`,
+    [fecha]
+  );
+  return new Set(rows.map((r) => r.cancha + '-' + r.hora));
 }
 
-function crearReserva(datos) {
-  const info = db.prepare(
+async function getReservasDelDia(fecha) {
+  const { rows } = await pool.query(
+    `SELECT * FROM reservas WHERE fecha = $1 ORDER BY cancha, hora`,
+    [fecha]
+  );
+  return rows;
+}
+
+async function crearReserva(datos) {
+  const { rows } = await pool.query(
     `INSERT INTO reservas (cancha, fecha, hora, cliente, telefono, precio, estado)
-     VALUES (?, ?, ?, ?, ?, ?, 'activa')`
-  ).run(datos.cancha, datos.fecha, datos.hora, datos.cliente, datos.telefono, datos.precio);
-  return info.lastInsertRowid;
+     VALUES ($1, $2, $3, $4, $5, $6, 'activa') RETURNING id`,
+    [datos.cancha, datos.fecha, datos.hora, datos.cliente, datos.telefono, datos.precio]
+  );
+  return rows[0].id;
 }
 
 function hoyISO() {
@@ -113,8 +138,9 @@ ${contenido}
 
 // GET / -------------------------------------------------------------------
 // Disponibilidad del día para ambas canchas + formulario de reserva.
-app.get('/', (req, res) => {
+app.get('/', asincrono(async (req, res) => {
   const fecha = req.query.fecha || hoyISO();
+  const ocupados = await getOcupacionDelDia(fecha);
 
   let filasCancha1 = '';
   let filasCancha2 = '';
@@ -122,10 +148,10 @@ app.get('/', (req, res) => {
     // Tarifa del bloque para pintar la disponibilidad.
     const precio = calcularTarifa(hora);
 
-    const libre1 = checkDisponible(1, fecha, hora);
+    const libre1 = !ocupados.has('1-' + hora);
     filasCancha1 += `<tr><td>${hora}:00</td><td class="${libre1 ? 'libre' : 'ocupado'}">${libre1 ? 'Libre' : 'Ocupado'}</td><td>${formatColones(precio)}</td></tr>`;
 
-    const libre2 = checkDisponible(2, fecha, hora);
+    const libre2 = !ocupados.has('2-' + hora);
     filasCancha2 += `<tr><td>${hora}:00</td><td class="${libre2 ? 'libre' : 'ocupado'}">${libre2 ? 'Libre' : 'Ocupado'}</td><td>${formatColones(precio)}</td></tr>`;
   }
 
@@ -177,14 +203,15 @@ app.get('/', (req, res) => {
 `;
 
   res.send(layout('Inicio', contenido));
-});
+}));
 
 // GET /disponibilidad/cancha1 y /disponibilidad/cancha2 -------------------
-app.get('/disponibilidad/cancha1', (req, res) => {
+app.get('/disponibilidad/cancha1', asincrono(async (req, res) => {
   const fecha = req.query.fecha || hoyISO();
+  const ocupados = await getOcupacionDelDia(fecha);
   let filas = '';
   for (let hora = 8; hora <= 21; hora++) {
-    const libre = checkDisponible(1, fecha, hora);
+    const libre = !ocupados.has('1-' + hora);
     filas += `<tr><td>${hora}:00</td><td class="${libre ? 'libre' : 'ocupado'}">${libre ? 'Libre' : 'Ocupado'}</td></tr>`;
   }
   const contenido = `
@@ -196,13 +223,14 @@ app.get('/disponibilidad/cancha1', (req, res) => {
 <table><tr><th>Hora</th><th>Estado</th></tr>${filas}</table>
 `;
   res.send(layout('Cancha 1', contenido));
-});
+}));
 
-app.get('/disponibilidad/cancha2', (req, res) => {
+app.get('/disponibilidad/cancha2', asincrono(async (req, res) => {
   const fecha = req.query.fecha || hoyISO();
+  const ocupados = await getOcupacionDelDia(fecha);
   let filas = '';
   for (let hora = 8; hora <= 21; hora++) {
-    const libre = checkDisponible(2, fecha, hora);
+    const libre = !ocupados.has('2-' + hora);
     filas += `<tr><td>${hora}:00</td><td class="${libre ? 'libre' : 'ocupado'}">${libre ? 'Libre' : 'Ocupado'}</td></tr>`;
   }
   const contenido = `
@@ -214,10 +242,10 @@ app.get('/disponibilidad/cancha2', (req, res) => {
 <table><tr><th>Hora</th><th>Estado</th></tr>${filas}</table>
 `;
   res.send(layout('Cancha 2', contenido));
-});
+}));
 
 // POST /reservas ------------------------------------------------------------
-app.post('/reservas', (req, res) => {
+app.post('/reservas', asincrono(async (req, res) => {
   // Paso 1: leer y normalizar lo que mandó el formulario.
   const canchaTexto = req.body.cancha;
   const fecha = req.body.fecha;
@@ -270,7 +298,7 @@ app.post('/reservas', (req, res) => {
   }
 
   // Paso 3: verificar que el bloque siga libre.
-  const disponible = checkDisponible(cancha, fecha, hora);
+  const disponible = await checkDisponible(cancha, fecha, hora);
   if (!disponible) {
     const contenidoOcupado = `<div class="error">Ese bloque ya está ocupado para la cancha ${cancha} el ${fecha} a las ${hora}:00.</div><p><a href="/">Volver</a></p>`;
     return res.send(layout('Error', contenidoOcupado));
@@ -283,19 +311,22 @@ app.post('/reservas', (req, res) => {
   // saber si aplica el descuento de cliente frecuente. Solo las activas:
   // frecuente es el que juega, no el que aparta y después cancela.
   const mesFecha = fecha.slice(0, 7);
-  const conteoMes = db.prepare(
+  const { rows: filasConteo } = await pool.query(
     `SELECT COUNT(*) AS total FROM reservas
-     WHERE telefono = ? AND substr(fecha, 1, 7) = ? AND estado = 'activa'`
-  ).get(telefono, mesFecha);
+     WHERE telefono = $1 AND substr(fecha, 1, 7) = $2 AND estado = 'activa'`,
+    [telefono, mesFecha]
+  );
 
-  const totalConEstaReserva = conteoMes.total + 1;
+  const totalConEstaReserva = Number(filasConteo[0].total) + 1;
   const aplicaDescuento = totalConEstaReserva >= 4;
   if (aplicaDescuento) {
-    precio = precio * 0.9;
+    // La columna es entera; con las tarifas actuales el 10% siempre da entero,
+    // y el redondeo protege la inserción si algún día una tarifa no lo diera.
+    precio = Math.round(precio * 0.9);
   }
 
   // Paso 6: guardar la reserva.
-  const id = crearReserva({ cancha, fecha, hora, cliente, telefono, precio });
+  const id = await crearReserva({ cancha, fecha, hora, cliente, telefono, precio });
 
   // Paso 7: armar la página de confirmación.
   const notaDescuento = aplicaDescuento ? ' (con 10% de descuento por cliente frecuente)' : '';
@@ -308,12 +339,13 @@ app.post('/reservas', (req, res) => {
 <p><a href="/dia/${fecha}">Ver lista del día</a> | <a href="/">Volver</a></p>
 `;
   res.send(layout('Reserva creada', contenido));
-});
+}));
 
 // POST /reservas/:id/cancelar ------------------------------------------------
-app.post('/reservas/:id/cancelar', (req, res) => {
+app.post('/reservas/:id/cancelar', asincrono(async (req, res) => {
   const id = Number(req.params.id);
-  const reserva = db.prepare('SELECT * FROM reservas WHERE id = ?').get(id);
+  const { rows } = await pool.query('SELECT * FROM reservas WHERE id = $1', [id]);
+  const reserva = rows[0];
 
   if (!reserva) {
     return res.send(layout('Error', `<div class="error">No existe la reserva #${id}.</div>`));
@@ -324,17 +356,17 @@ app.post('/reservas/:id/cancelar', (req, res) => {
 
   // Regla de las 24 horas de anticipación.
   if (sePuedeCancelar(reserva, new Date())) {
-    db.prepare(`UPDATE reservas SET estado = 'cancelada' WHERE id = ?`).run(id);
+    await pool.query(`UPDATE reservas SET estado = 'cancelada' WHERE id = $1`, [id]);
     return res.send(layout('Cancelada', `<div class="ok">Reserva #${id} cancelada.</div><p><a href="/dia/${reserva.fecha}">Volver</a></p>`));
   } else {
     return res.send(layout('Error', `<div class="error">La reserva #${id} no se puede cancelar: falta menos de 24 horas para el bloque.</div><p><a href="/dia/${reserva.fecha}">Volver</a></p>`));
   }
-});
+}));
 
 // GET /dia/:fecha -------------------------------------------------------------
-app.get('/dia/:fecha', (req, res) => {
+app.get('/dia/:fecha', asincrono(async (req, res) => {
   const fecha = req.params.fecha;
-  const reservas = getReservasDelDia(fecha);
+  const reservas = await getReservasDelDia(fecha);
 
   const filas = reservas.map(r => {
     const claseFila = r.estado === 'cancelada' ? 'cancelada' : '';
@@ -353,7 +385,7 @@ app.get('/dia/:fecha', (req, res) => {
 <p><a href="/?fecha=${fecha}">Volver a disponibilidad</a></p>
 `;
   res.send(layout('Reservas del día', contenido));
-});
+}));
 
 // GET /api/cotizar --------------------------------------------------------
 // Precio previo de un bloque, usado por el formulario de la página de inicio.
@@ -366,6 +398,12 @@ app.get('/api/cotizar', (req, res) => {
   res.json({ precio, precioFormateado: formatColones(precio) });
 });
 
+// Un error de base no debe colgar la petición ni tumbar el proceso.
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).send(layout('Error', `<div class="error">Algo salió mal de nuestro lado. Probá de nuevo en un momento.</div><p><a href="/">Volver</a></p>`));
+});
+
 // Solo se pone a escuchar cuando se arranca directamente (`npm start`). Al
 // requerirlo desde otro archivo queda la app disponible sin ocupar el puerto.
 if (require.main === module) {
@@ -374,4 +412,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, db };
+module.exports = { app, pool };

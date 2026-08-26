@@ -13,10 +13,10 @@ const FECHA = '2026-03-20';
 // Falla si: la lista del día deja de mostrar lo que se cobró en cada reserva.
 test('la lista del día muestra el monto cobrado de cada reserva', async () => {
   await conServidor(AHORA, async (app) => {
-    app.sembrar({
+    await app.sembrar({
       cancha: 1, fecha: FECHA, hora: 10, cliente: 'Los Tigres FC', telefono: '88112233', precio: 15000,
     });
-    app.sembrar({
+    await app.sembrar({
       cancha: 2, fecha: FECHA, hora: 19, cliente: 'Sofía Araya', telefono: '87654321', precio: 20000,
     });
 
@@ -32,7 +32,7 @@ test('la lista del día muestra el monto cobrado de cada reserva', async () => {
 // Falla si: las canceladas desaparecen de la lista o dejan de distinguirse.
 test('la lista del día muestra las canceladas marcadas como canceladas', async () => {
   await conServidor(AHORA, async (app) => {
-    app.sembrar({
+    await app.sembrar({
       cancha: 1, fecha: FECHA, hora: 10, cliente: 'Los Tigres FC', telefono: '88112233',
       precio: 15000, estado: 'cancelada',
     });

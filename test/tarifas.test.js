@@ -25,7 +25,7 @@ async function precioCobrado(hora, telefono) {
       cliente: 'Equipo de prueba',
       telefono,
     });
-    const reserva = app.ultima();
+    const reserva = await app.ultima();
     precio = reserva ? reserva.precio : null;
   });
   return precio;

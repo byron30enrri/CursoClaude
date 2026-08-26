@@ -18,7 +18,7 @@ test('no vende dos veces el mismo bloque de la misma cancha', async () => {
     await app.reservar({ cancha: 1, fecha: FECHA, hora: 10, cliente: 'Primero', telefono: '88110011' });
     await app.reservar({ cancha: 1, fecha: FECHA, hora: 10, cliente: 'Segundo', telefono: '88110022' });
 
-    const activas = app.activas(1, FECHA, 10);
+    const activas = await app.activas(1, FECHA, 10);
     assert.equal(activas.length, 1);
     assert.equal(activas[0].cliente, 'Primero');
   });
@@ -30,22 +30,22 @@ test('el mismo bloque en la otra cancha se vende igual', async () => {
     await app.reservar({ cancha: 1, fecha: FECHA, hora: 10, cliente: 'Primero', telefono: '88110011' });
     await app.reservar({ cancha: 2, fecha: FECHA, hora: 10, cliente: 'Segundo', telefono: '88110022' });
 
-    assert.equal(app.activas(1, FECHA, 10).length, 1);
-    assert.equal(app.activas(2, FECHA, 10).length, 1);
+    assert.equal((await app.activas(1, FECHA, 10)).length, 1);
+    assert.equal((await app.activas(2, FECHA, 10)).length, 1);
   });
 });
 
 // Falla si: una cancelación deja el bloque marcado como ocupado.
 test('después de cancelar a tiempo, el bloque se vuelve a vender', async () => {
   await conServidor(AHORA, async (app) => {
-    const id = app.sembrar({
+    const id = await app.sembrar({
       cancha: 1, fecha: FECHA, hora: 10, cliente: 'Primero', telefono: '88110011', precio: 15000,
     });
 
     await app.cancelar(id);
     await app.reservar({ cancha: 1, fecha: FECHA, hora: 10, cliente: 'Segundo', telefono: '88110022' });
 
-    const activas = app.activas(1, FECHA, 10);
+    const activas = await app.activas(1, FECHA, 10);
     assert.equal(activas.length, 1);
     assert.equal(activas[0].cliente, 'Segundo');
   });
@@ -71,7 +71,7 @@ test('la disponibilidad del día muestra los 14 bloques de cada cancha, de 8:00 
 // Falla si: la disponibilidad deja de reflejar lo que ya se vendió.
 test('la disponibilidad marca ocupado el bloque vendido y libre el resto', async () => {
   await conServidor(AHORA, async (app) => {
-    app.sembrar({
+    await app.sembrar({
       cancha: 1, fecha: FECHA, hora: 10, cliente: 'Primero', telefono: '88110011', precio: 15000,
     });
 
@@ -86,7 +86,7 @@ test('la disponibilidad marca ocupado el bloque vendido y libre el resto', async
 // Falla si: una reserva cancelada vuelve a contar como ocupación.
 test('una reserva cancelada no ocupa el bloque en la disponibilidad', async () => {
   await conServidor(AHORA, async (app) => {
-    app.sembrar({
+    await app.sembrar({
       cancha: 1, fecha: FECHA, hora: 10, cliente: 'Primero', telefono: '88110011',
       precio: 15000, estado: 'cancelada',
     });
