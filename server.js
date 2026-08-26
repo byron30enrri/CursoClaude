@@ -325,8 +325,19 @@ app.post('/reservas', asincrono(async (req, res) => {
     precio = Math.round(precio * 0.9);
   }
 
-  // Paso 6: guardar la reserva.
-  const id = await crearReserva({ cancha, fecha, hora, cliente, telefono, precio });
+  // Paso 6: guardar la reserva. Si otra petición ganó el bloque entre el
+  // chequeo y la inserción, el índice único lo rechaza y se avisa igual que si
+  // hubiera estado ocupado desde el principio.
+  let id;
+  try {
+    id = await crearReserva({ cancha, fecha, hora, cliente, telefono, precio });
+  } catch (err) {
+    if (err.code === '23505') {
+      const contenidoOcupado = `<div class="error">Ese bloque ya está ocupado para la cancha ${cancha} el ${fecha} a las ${hora}:00.</div><p><a href="/">Volver</a></p>`;
+      return res.send(layout('Error', contenidoOcupado));
+    }
+    throw err;
+  }
 
   // Paso 7: armar la página de confirmación.
   const notaDescuento = aplicaDescuento ? ' (con 10% de descuento por cliente frecuente)' : '';

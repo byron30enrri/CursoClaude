@@ -23,8 +23,19 @@ const DDL_RESERVAS = `
   )
 `;
 
+// Un bloque no puede tener más de una reserva activa (condición E9). El chequeo
+// de la aplicación revisa antes de guardar, pero entre el chequeo y la
+// inserción hay un hueco: con varias instancias a la vez (serverless), dos
+// peticiones simultáneas podían venderlo dos veces. El índice lo impide en la
+// base misma, que es el único lugar donde la garantía es real.
+const DDL_INDICE_BLOQUE = `
+  CREATE UNIQUE INDEX IF NOT EXISTS reservas_bloque_activo
+  ON reservas (cancha, fecha, hora) WHERE estado = 'activa'
+`;
+
 async function asegurarEsquema(pool) {
   await pool.query(DDL_RESERVAS);
+  await pool.query(DDL_INDICE_BLOQUE);
 }
 
 module.exports = { asegurarEsquema, DDL_RESERVAS };

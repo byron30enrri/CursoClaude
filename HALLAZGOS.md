@@ -25,6 +25,7 @@ evidencia de cómo se cerró cada uno.
 | H3 | E6 · El teléfono son exactamente 8 dígitos | No validaba el formato: aceptaba 7 dígitos, 9 dígitos y texto libre | comportamiento | `test/datos-de-la-reserva.test.js::no guarda la reserva si el teléfono no son 8 dígitos` | **cerrado** · ver abajo |
 | H4 | E18 · Las reservas canceladas no cuentan para el descuento de frecuente | Las contaba: el `COUNT(*)` del conteo mensual no filtraba por estado. Con dos reservas activas y una cancelada, la siguiente ya salía con 10% de descuento | comportamiento | `test/cliente-frecuente.test.js::las reservas canceladas no cuentan para el descuento` | **cerrado** · ver abajo |
 | H5 | E21, E22 · El plazo de cancelación se mide contra la **hora** de inicio del partido | Comparaba solo la fecha (`reserva.fecha > hoy`). Un partido de mañana a las 8:00 se cancelaba sin cargo a las 11 de la noche de hoy, con 9 horas de margen. El mismo defecto endurecía el otro lado: un partido de hoy a las 21:00 no se podía cancelar ni a las 8 de la mañana | comportamiento | `test/cancelacion.test.js::no cancela un partido de mañana temprano si ya es de noche` | **cerrado** · ver abajo |
+| H6 | E9 · Un bloque vendido no se vuelve a vender | Entre el chequeo de disponibilidad y la inserción había un hueco sin transacción ni restricción: dos peticiones simultáneas podían vender el mismo bloque. Con el sistema en una sola máquina era improbable; al desplegarlo en serverless (varias instancias a la vez) dejó de serlo. No lo descubrió la suite original: salió del análisis de la migración a Postgres | comportamiento | `test/ocupacion.test.js::la base rechaza una segunda reserva activa del mismo bloque aunque el chequeo se salte` | **cerrado** · ver abajo |
 
 ## Estructura
 
@@ -128,6 +129,19 @@ minuto después ya no. Se fue la última marca: **44 pruebas, 44 en verde, 0 mar
 El arreglo corrige los dos lados del defecto: el partido de mañana a las 8:00 ya no se cancela
 gratis a las 11 de la noche, y el de hoy a las 21:00 sí se puede cancelar a las 8 de la mañana si
 corresponde —antes no, aunque faltaran 13 horas—.
+
+### H6 · La regla del bloque único vive en la base
+
+Commit **«Comportamiento: la base no permite vender dos veces el mismo bloque (cierra H6)»**. Un
+índice único parcial —`reservas_bloque_activo` sobre `(cancha, fecha, hora)` donde
+`estado = 'activa'`— hace cumplir E9 en la base misma, que es el único lugar donde la garantía
+alcanza a todas las instancias a la vez. Si dos peticiones pasan el chequeo al mismo tiempo, la
+segunda inserción choca con el índice y la aplicación responde con el mismo mensaje de bloque
+ocupado de siempre.
+
+Evidencia: la prueba inserta directo en la base —saltándose el chequeo de la aplicación— y la
+segunda reserva activa del mismo bloque se rechaza; una cancelada en ese bloque sí entra, porque
+el índice solo vigila activas. Puerta: 45 pruebas, 45 en verde.
 
 ## Lo que la suite no cubre, y por qué
 
